@@ -8,14 +8,8 @@ use std::{
     thread,
 };
 
-use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, MediaKeyCode::Play};
-use player::{
-    decode::AudioSource,
-    error::PlayerError,
-    input::Input,
-    playback::{self, Playback},
-    state::PlaybackState,
-};
+use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind};
+use player::{decode::AudioSource, error::PlayerError, playback::Playback, state::PlaybackState};
 use ratatui::{
     DefaultTerminal, Frame,
     buffer::Buffer,
@@ -38,7 +32,6 @@ fn main() -> Result<(), PlayerError> {
 
     let state = Arc::new(AtomicU8::new(PlaybackState::Idle as u8));
     let state_player = Arc::clone(&state);
-    let state_playback = Arc::clone(&state);
 
     let queue_count = Arc::new(AtomicU32::new(0));
 
@@ -85,17 +78,7 @@ impl App {
     }
 
     pub fn run(&mut self, terminal: &mut DefaultTerminal) -> io::Result<()> {
-        // let state = Arc::clone(&self.state);
-        // let _th_playback_state = thread::spawn(move || {
-        //     loop {
-        //         let _ = match PlaybackState::from(state.load(Ordering::Relaxed)) {
-        //             PlaybackState::Paused => pb.pause(),
-        //             PlaybackState::Playing => pb.play(),
-        //             _ => Ok(()),
-        //         };
-        //     }
-        // });
-        while self.state.load(Ordering::Relaxed) != PlaybackState::Quit as u8 {
+        while self.state() != PlaybackState::Quit {
             terminal.draw(|frame| self.draw(frame))?;
             self.handle_events()?;
         }
@@ -127,12 +110,10 @@ impl App {
     fn toggle_play(&mut self) {
         match self.state() {
             PlaybackState::Paused | PlaybackState::Idle => {
-                self.set_state(PlaybackState::Playing);
-                self.playback.play();
+                self.play();
             }
             PlaybackState::Playing => {
-                self.set_state(PlaybackState::Paused);
-                self.playback.pause();
+                self.pause();
             }
             _ => {}
         }
@@ -142,12 +123,21 @@ impl App {
         PlaybackState::from(self.state.load(Ordering::Relaxed))
     }
 
+    fn set_state(&mut self, state: PlaybackState) {
+        self.state.store(state as u8, Ordering::Relaxed);
+    }
+
     fn exit(&mut self) {
         self.set_state(PlaybackState::Quit);
     }
 
-    fn set_state(&mut self, state: PlaybackState) {
-        self.state.store(state as u8, Ordering::Relaxed);
+    fn play(&mut self) {
+        self.set_state(PlaybackState::Playing);
+        let _ = self.playback.play();
+    }
+    fn pause(&mut self) {
+        self.set_state(PlaybackState::Paused);
+        let _ = self.playback.pause();
     }
 }
 

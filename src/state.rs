@@ -1,4 +1,5 @@
 #[repr(u8)]
+#[derive(PartialEq, Eq)]
 pub enum PlaybackState {
     Idle = 0,
     Playing = 1,
