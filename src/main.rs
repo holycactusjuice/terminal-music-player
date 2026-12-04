@@ -78,8 +78,7 @@ fn main() -> Result<(), PlayerError> {
     let paused_th = Arc::clone(&paused);
 
     let th_player = thread::spawn(move || {
-        let _ = decode_and_send(&mut audio_source, &tx, quit_player);
-        tx
+        let _ = decode_and_send(&mut audio_source, tx, quit_player);
     });
 
     let th_playback_state = thread::spawn(move || {
@@ -92,20 +91,13 @@ fn main() -> Result<(), PlayerError> {
         }
     });
 
-    crossterm::terminal::enable_raw_mode()?;
-
     let _ = input_loop(paused, quit);
-
-    crossterm::terminal::disable_raw_mode()?;
-
-    let tx = th_player.join().expect("error with returned tx");
-    println!("finishing");
-    finish(tx, &finished);
 
     Ok(())
 }
 
 fn input_loop(paused: Arc<AtomicBool>, quit: Arc<AtomicBool>) -> Result<(), PlayerError> {
+    let _ = crossterm::terminal::enable_raw_mode();
     while let Some(key_event) = event::read()?.as_key_press_event() {
         match key_event.code.as_char().expect("error reading char") {
             ' ' => {
@@ -121,6 +113,7 @@ fn input_loop(paused: Arc<AtomicBool>, quit: Arc<AtomicBool>) -> Result<(), Play
             }
         }
     }
+    let _ = crossterm::terminal::disable_raw_mode();
     Ok(())
 }
 
@@ -219,16 +212,9 @@ fn build_stream(
     stream
 }
 
-fn finish(tx: Sender<Vec<f32>>, finished: &Arc<AtomicBool>) {
-    drop(tx);
-    while !finished.load(Ordering::Relaxed) {
-        sleep(Duration::from_millis(5));
-    }
-}
-
 fn decode_and_send(
     audio_source: &mut AudioSource,
-    tx: &Sender<Vec<f32>>,
+    tx: Sender<Vec<f32>>,
     quit: Arc<AtomicBool>,
 ) -> Result<(), PlayerError> {
     while let Some(packet) = audio_source.format_reader.next_packet()? {
@@ -258,6 +244,7 @@ fn decode_and_send(
             _ => {}
         }
     }
+    drop(tx);
     Ok(())
 }
 
