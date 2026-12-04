@@ -1,8 +1,8 @@
 use std::cmp::min;
-use std::sync::atomic::AtomicU32;
+use std::sync::atomic::{AtomicU8, AtomicU32};
 use std::sync::{
     Arc,
-    atomic::{AtomicBool, Ordering},
+    atomic::Ordering,
     mpsc::{Receiver, TryRecvError},
 };
 
@@ -30,8 +30,6 @@ pub struct Playback {
 impl Playback {
     pub fn new(
         sample_rate: u32,
-        quit: Arc<AtomicBool>,
-        finished: Arc<AtomicBool>,
         rx: Receiver<Vec<f32>>,
         queue_counter: Arc<AtomicU32>,
     ) -> Result<Self, PlaybackError> {
@@ -50,9 +48,7 @@ impl Playback {
         };
         let stream = device.build_output_stream(
             stream_config.into(),
-            move |data: &mut [f32], _: &cpal::OutputCallbackInfo| {
-                data_callback(data, &mut sp, &quit, &finished)
-            },
+            move |data: &mut [f32], _: &cpal::OutputCallbackInfo| data_callback(data, &mut sp),
             move |err| panic!("{err}"),
             None,
         )?;
@@ -69,23 +65,8 @@ impl Playback {
     }
 }
 
-fn data_callback<T: Copy>(
-    data: &mut [T],
-    sp: &mut SampleProvider<T>,
-    quit: &Arc<AtomicBool>,
-    finished: &Arc<AtomicBool>,
-) {
-    if !quit.load(Ordering::Relaxed) {
-        match sp.write_to_buffer(data) {
-            Ok(()) => {}
-            Err(TryRecvError::Disconnected) => {
-                finished.store(true, Ordering::Relaxed);
-            }
-            Err(TryRecvError::Empty) => {}
-        }
-    } else {
-        finished.store(true, Ordering::Relaxed);
-    }
+fn data_callback<T: Copy>(data: &mut [T], sp: &mut SampleProvider<T>) {
+    let _ = sp.write_to_buffer(data);
 }
 
 struct SampleProvider<T> {
