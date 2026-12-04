@@ -6,18 +6,20 @@ use std::{
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
-        mpsc::{Receiver, SyncSender, TryRecvError, sync_channel},
+        mpsc::{Receiver, Sender, TryRecvError, channel},
     },
     thread::{self, sleep},
     time::Duration,
 };
+
+use crossterm::event::{self, Event, KeyCode, KeyEvent};
 
 use cpal::{
     Device, SupportedStreamConfig,
     traits::{DeviceTrait, HostTrait, StreamTrait},
 };
 use symphonia::core::{
-    audio::{Audio, GenericAudioBufferRef},
+    audio::{AmbisonicBFormat::P, Audio, GenericAudioBufferRef},
     codecs::audio::{AudioDecoder, AudioDecoderOptions},
     errors::Error as SymphoniaError,
     formats::{FormatOptions, FormatReader, TrackType, probe::Hint},
@@ -31,12 +33,19 @@ const SLACK_SECONDS: f32 = 0.5;
 #[derive(Debug)]
 enum PlayerError {
     ArgumentError,
-    Symphonia(SymphoniaError),
+    SymphoniaError(SymphoniaError),
+    IoError(std::io::Error),
 }
 
 impl From<SymphoniaError> for PlayerError {
     fn from(err: SymphoniaError) -> Self {
-        PlayerError::Symphonia(err)
+        PlayerError::SymphoniaError(err)
+    }
+}
+
+impl From<std::io::Error> for PlayerError {
+    fn from(err: std::io::Error) -> Self {
+        PlayerError::IoError(err)
     }
 }
 
@@ -55,24 +64,63 @@ fn main() -> Result<(), PlayerError> {
     let buf_size: usize =
         (SLACK_SECONDS * audio_source.sample_rate as f32 / MP3_FRAMES_PER_PACKET as f32) as usize;
 
-    let (tx, rx) = sync_channel::<Vec<f32>>(buf_size);
+    let (tx, rx) = channel::<Vec<f32>>();
     let finished = Arc::new(AtomicBool::new(false));
     let finished_cb = Arc::clone(&finished);
 
-    let stream = build_stream(&device, stream_config, finished_cb, rx);
-    stream.play().unwrap();
+    let quit = Arc::new(AtomicBool::new(false));
+    let quit_cb = Arc::clone(&quit);
+    let quit_player = Arc::clone(&quit);
 
-    let th = thread::spawn(move || {
-        let _ = play(&mut audio_source, &tx);
+    let stream = build_stream(&device, stream_config, finished_cb, quit_cb, rx);
+
+    let paused = Arc::new(AtomicBool::new(false));
+    let paused_th = Arc::clone(&paused);
+
+    let th_player = thread::spawn(move || {
+        let _ = decode_and_send(&mut audio_source, &tx, quit_player);
         tx
     });
 
-    println!("hehehaw");
+    let th_playback_state = thread::spawn(move || {
+        loop {
+            if paused_th.load(Ordering::Relaxed) {
+                let _ = stream.pause();
+            } else {
+                let _ = stream.play();
+            }
+        }
+    });
 
-    let tx = th.join().expect("error with returned tx");
+    crossterm::terminal::enable_raw_mode()?;
 
+    let _ = input_loop(paused, quit);
+
+    crossterm::terminal::disable_raw_mode()?;
+
+    let tx = th_player.join().expect("error with returned tx");
+    println!("finishing");
     finish(tx, &finished);
 
+    Ok(())
+}
+
+fn input_loop(paused: Arc<AtomicBool>, quit: Arc<AtomicBool>) -> Result<(), PlayerError> {
+    while let Some(key_event) = event::read()?.as_key_press_event() {
+        match key_event.code.as_char().expect("error reading char") {
+            ' ' => {
+                println!("pausing");
+                paused.store(!paused.load(Ordering::Relaxed), Ordering::Relaxed);
+            }
+            'q' => {
+                quit.store(true, Ordering::Relaxed);
+                break;
+            }
+            _ => {
+                println!("unregistered char");
+            }
+        }
+    }
     Ok(())
 }
 
@@ -139,6 +187,7 @@ fn build_stream(
     device: &Device,
     stream_config: SupportedStreamConfig,
     finished: Arc<AtomicBool>,
+    quit: Arc<AtomicBool>,
     rx: Receiver<Vec<f32>>,
 ) -> cpal::Stream {
     let mut sp = SampleProvider {
@@ -149,12 +198,18 @@ fn build_stream(
     let stream: cpal::Stream = device
         .build_output_stream(
             stream_config.into(),
-            move |data: &mut [f32], _: &cpal::OutputCallbackInfo| match sp.write_to_buffer(data) {
-                Ok(()) => {}
-                Err(TryRecvError::Disconnected) => {
+            move |data: &mut [f32], _: &cpal::OutputCallbackInfo| {
+                if !quit.load(Ordering::Relaxed) {
+                    match sp.write_to_buffer(data) {
+                        Ok(()) => {}
+                        Err(TryRecvError::Disconnected) => {
+                            finished.store(true, Ordering::Relaxed);
+                        }
+                        Err(TryRecvError::Empty) => {}
+                    }
+                } else {
                     finished.store(true, Ordering::Relaxed);
                 }
-                Err(TryRecvError::Empty) => {}
             },
             move |err| panic!("{err}"),
             None,
@@ -164,15 +219,22 @@ fn build_stream(
     stream
 }
 
-fn finish(tx: SyncSender<Vec<f32>>, finished: &Arc<AtomicBool>) {
+fn finish(tx: Sender<Vec<f32>>, finished: &Arc<AtomicBool>) {
     drop(tx);
     while !finished.load(Ordering::Relaxed) {
         sleep(Duration::from_millis(5));
     }
 }
 
-fn play(audio_source: &mut AudioSource, tx: &SyncSender<Vec<f32>>) -> Result<(), PlayerError> {
+fn decode_and_send(
+    audio_source: &mut AudioSource,
+    tx: &Sender<Vec<f32>>,
+    quit: Arc<AtomicBool>,
+) -> Result<(), PlayerError> {
     while let Some(packet) = audio_source.format_reader.next_packet()? {
+        if quit.load(Ordering::Relaxed) {
+            break;
+        }
         if packet.track_id != audio_source.track_id {
             continue;
         }
