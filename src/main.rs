@@ -43,7 +43,7 @@ fn main() -> Result<(), PlayerError> {
     let paused = Arc::new(AtomicBool::new(false));
     let paused_th = Arc::clone(&paused);
 
-    let th_player = thread::spawn(move || {
+    let _th_player = thread::spawn(move || {
         let queue_count = Arc::clone(&queue_count);
         loop {
             if queue_count.load(Ordering::Relaxed) >= QUEUE_DEPTH {
@@ -55,14 +55,14 @@ fn main() -> Result<(), PlayerError> {
             match audio_source.next_chunk().expect("error reading next chunk") {
                 Some(chunk) => {
                     let _ = tx.send(chunk);
-                    let count = queue_count.fetch_add(1, Ordering::Relaxed);
+                    queue_count.fetch_add(1, Ordering::Relaxed);
                 }
                 None => break,
             }
         }
     });
 
-    let th_playback_state = thread::spawn(move || {
+    let _th_playback_state = thread::spawn(move || {
         loop {
             if paused_th.load(Ordering::Relaxed) {
                 let _ = pb.pause();
