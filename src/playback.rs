@@ -1,5 +1,5 @@
 use std::cmp::min;
-use std::sync::atomic::{AtomicU8, AtomicU32};
+use std::sync::atomic::AtomicU32;
 use std::sync::{
     Arc,
     atomic::Ordering,

@@ -8,34 +8,11 @@ use std::{
     thread,
 };
 
-use player::decode::AudioSource;
-use player::error::PlayerError;
-use player::playback::Playback;
-
-use crossterm::event;
+use player::{
+    decode::AudioSource, error::PlayerError, input::Input, playback::Playback, state::PlaybackState,
+};
 
 const QUEUE_DEPTH: u32 = 20;
-
-#[repr(u8)]
-enum PlaybackState {
-    Idle = 0,
-    Playing = 1,
-    Paused = 2,
-    Quit = 3,
-    Unknown = u8::MAX,
-}
-
-impl PlaybackState {
-    fn from(v: u8) -> Self {
-        match v {
-            0 => Self::Idle,
-            1 => Self::Playing,
-            2 => Self::Paused,
-            3 => Self::Quit,
-            _ => Self::Unknown,
-        }
-    }
-}
 
 fn main() -> Result<(), PlayerError> {
     let args: Vec<String> = env::args().collect();
@@ -84,34 +61,6 @@ fn main() -> Result<(), PlayerError> {
         }
     });
 
-    input_loop(state)
-}
-
-fn input_loop(state: Arc<AtomicU8>) -> Result<(), PlayerError> {
-    let _ = crossterm::terminal::enable_raw_mode();
-    while let Some(key_event) = event::read()?.as_key_press_event() {
-        match key_event.code.as_char().expect("error reading char") {
-            ' ' => {
-                println!("pausing");
-                state.store(
-                    match PlaybackState::from(state.load(Ordering::Relaxed)) {
-                        PlaybackState::Playing => PlaybackState::Paused,
-                        PlaybackState::Paused => PlaybackState::Playing,
-                        PlaybackState::Idle => PlaybackState::Playing,
-                        _ => unreachable!("not playing or paused or idle"),
-                    } as u8,
-                    Ordering::Relaxed,
-                );
-            }
-            'q' => {
-                state.store(PlaybackState::Quit as u8, Ordering::Relaxed);
-                break;
-            }
-            _ => {
-                println!("unregistered char");
-            }
-        }
-    }
-    let _ = crossterm::terminal::disable_raw_mode();
-    Ok(())
+    let app = Input::new(state);
+    app.run()
 }
