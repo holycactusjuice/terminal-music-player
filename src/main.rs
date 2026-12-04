@@ -2,7 +2,7 @@ use std::{
     env,
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
         mpsc::channel,
     },
     thread,
@@ -13,6 +13,8 @@ use player::error::PlayerError;
 use player::playback::Playback;
 
 use crossterm::event;
+
+const QUEUE_DEPTH: u32 = 20;
 
 fn main() -> Result<(), PlayerError> {
     let args: Vec<String> = env::args().collect();
@@ -28,19 +30,32 @@ fn main() -> Result<(), PlayerError> {
     let quit_cb = Arc::clone(&quit);
     let quit_player = Arc::clone(&quit);
 
-    let pb = Playback::new(audio_source.sample_rate(), quit_cb, finished_cb, rx)?;
+    let queue_count = Arc::new(AtomicU32::new(0));
+
+    let pb = Playback::new(
+        audio_source.sample_rate(),
+        quit_cb,
+        finished_cb,
+        rx,
+        Arc::clone(&queue_count),
+    )?;
 
     let paused = Arc::new(AtomicBool::new(false));
     let paused_th = Arc::clone(&paused);
 
     let th_player = thread::spawn(move || {
+        let queue_count = Arc::clone(&queue_count);
         loop {
+            if queue_count.load(Ordering::Relaxed) >= QUEUE_DEPTH {
+                continue;
+            }
             if quit_player.load(Ordering::Relaxed) {
                 break;
             }
             match audio_source.next_chunk().expect("error reading next chunk") {
                 Some(chunk) => {
                     let _ = tx.send(chunk);
+                    let count = queue_count.fetch_add(1, Ordering::Relaxed);
                 }
                 None => break,
             }

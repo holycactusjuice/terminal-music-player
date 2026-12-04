@@ -1,4 +1,5 @@
 use std::cmp::min;
+use std::sync::atomic::AtomicU32;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -32,6 +33,7 @@ impl Playback {
         quit: Arc<AtomicBool>,
         finished: Arc<AtomicBool>,
         rx: Receiver<Vec<f32>>,
+        queue_counter: Arc<AtomicU32>,
     ) -> Result<Self, PlaybackError> {
         let device = cpal::default_host()
             .default_output_device()
@@ -44,6 +46,7 @@ impl Playback {
         let mut sp = SampleProvider {
             frames: vec![],
             receiver: rx,
+            queue_counter,
         };
         let stream = device.build_output_stream(
             stream_config.into(),
@@ -88,6 +91,7 @@ fn data_callback<T: Copy>(
 struct SampleProvider<T> {
     frames: Vec<T>,
     receiver: Receiver<Vec<T>>,
+    queue_counter: Arc<AtomicU32>,
 }
 
 impl<T: Copy> SampleProvider<T> {
@@ -102,6 +106,7 @@ impl<T: Copy> SampleProvider<T> {
         }
 
         self.frames = self.receiver.try_recv()?;
+        self.queue_counter.fetch_sub(1, Ordering::Relaxed);
         _ = self.copy_and_stash(data, n_copied);
 
         Ok(())
