@@ -48,7 +48,9 @@ impl Playback {
         };
         let stream = device.build_output_stream(
             stream_config.into(),
-            move |data: &mut [f32], _: &cpal::OutputCallbackInfo| data_callback(data, &mut sp),
+            move |data: &mut [f32], _: &cpal::OutputCallbackInfo| {
+                let _ = sp.write_to_buffer(data);
+            },
             move |err| panic!("{err}"),
             None,
         )?;
@@ -63,10 +65,6 @@ impl Playback {
     pub fn pause(&self) -> Result<(), PlaybackError> {
         Ok(self.stream.pause()?)
     }
-}
-
-fn data_callback<T: Copy>(data: &mut [T], sp: &mut SampleProvider<T>) {
-    let _ = sp.write_to_buffer(data);
 }
 
 struct SampleProvider<T> {
