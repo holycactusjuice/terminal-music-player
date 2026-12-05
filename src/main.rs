@@ -19,13 +19,18 @@ use ratatui::{
     DefaultTerminal, Frame,
     buffer::Buffer,
     layout::{Constraint, Layout, Rect},
-    style::Stylize,
+    style::{
+        Modifier, Style, Stylize,
+        palette::tailwind::{BLUE, SLATE},
+    },
     symbols::border,
     text::{Line, Text},
     widgets::{Block, List, ListItem, ListState, Paragraph, StatefulWidget, Widget},
 };
 
 const QUEUE_DEPTH: u32 = 20;
+
+const SELECTED_STYLE: Style = Style::new().bg(SLATE.c800).add_modifier(Modifier::BOLD);
 
 fn main() -> Result<(), PlayerError> {
     let args: Vec<String> = env::args().collect();
@@ -48,9 +53,6 @@ fn main() -> Result<(), PlayerError> {
         loop {
             if queue_count.load(Relaxed) >= QUEUE_DEPTH {
                 continue;
-            }
-            if state.load(Relaxed) == Quit as u8 {
-                break;
             }
             match audio_source.next_chunk().expect("error reading next chunk") {
                 Some(chunk) => {
@@ -117,6 +119,9 @@ impl App {
         match key_event.code {
             KeyCode::Char('q') => self.exit(),
             KeyCode::Char(' ') => self.toggle_play(),
+            KeyCode::Up => self.select_prev(),
+            KeyCode::Down => self.select_next(),
+            KeyCode::Enter => self.play_selected(),
             _ => {}
         }
     }
@@ -165,6 +170,18 @@ impl App {
         let _ = self.playback.pause();
     }
 
+    fn select_next(&mut self) {
+        self.library.state.select_next();
+    }
+
+    fn select_prev(&mut self) {
+        self.library.state.select_previous();
+    }
+
+    fn play_selected(&mut self) {
+        unimplemented!();
+    }
+
     fn render_library(&mut self, area: Rect, buf: &mut Buffer) {
         let block = Block::new().title(Line::raw("library").centered());
 
@@ -176,7 +193,10 @@ impl App {
             .map(|(i, track)| ListItem::from(format!("{i}. {track}")))
             .collect();
 
-        let list = List::new(tracks).block(block).highlight_symbol("> ");
+        let list = List::new(tracks)
+            .block(block)
+            .highlight_style(SELECTED_STYLE)
+            .highlight_symbol("> ");
 
         StatefulWidget::render(list, area, buf, &mut self.library.state);
     }
