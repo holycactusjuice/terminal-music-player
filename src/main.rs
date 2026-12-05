@@ -1,5 +1,5 @@
 use std::{
-    env, io,
+    env, fs, io,
     sync::{
         Arc,
         atomic::{AtomicU8, AtomicU32, Ordering::Relaxed},
@@ -18,11 +18,11 @@ use player::{
 use ratatui::{
     DefaultTerminal, Frame,
     buffer::Buffer,
-    layout::Rect,
+    layout::{Constraint, Layout, Rect},
     style::Stylize,
     symbols::border,
     text::{Line, Text},
-    widgets::{Block, Paragraph, Widget},
+    widgets::{Block, List, ListItem, ListState, Paragraph, StatefulWidget, Widget},
 };
 
 const QUEUE_DEPTH: u32 = 20;
@@ -63,14 +63,22 @@ fn main() -> Result<(), PlayerError> {
     });
 
     let mut app = App::new(file.to_string(), state, pb);
+    app.load_library("../tracks".to_string());
     let _ = ratatui::run(|terminal| app.run(terminal));
     Ok(())
+}
+
+#[derive(Default)]
+pub struct Library {
+    state: ListState,
+    tracks: Vec<String>,
 }
 
 pub struct App {
     track: String,
     state: Arc<AtomicU8>,
     playback: Playback,
+    library: Library,
 }
 
 impl App {
@@ -79,6 +87,7 @@ impl App {
             track,
             state,
             playback,
+            library: Library::default(),
         }
     }
 
@@ -90,7 +99,7 @@ impl App {
         Ok(())
     }
 
-    fn draw(&self, frame: &mut Frame) {
+    fn draw(&mut self, frame: &mut Frame) {
         frame.render_widget(self, frame.area());
     }
 
@@ -124,6 +133,16 @@ impl App {
         }
     }
 
+    fn load_library(&mut self, dir: String) -> Result<(), PlayerError> {
+        for entry in fs::read_dir(dir)? {
+            let path = entry?.path();
+            if path.is_file() && path.extension().unwrap() == "mp3" {
+                self.library.tracks.push(path.to_str().unwrap().to_string());
+            }
+        }
+        Ok(())
+    }
+
     fn state(&self) -> PlaybackState {
         PlaybackState::from(self.state.load(Relaxed))
     }
@@ -140,13 +159,38 @@ impl App {
         self.set_state(Playing);
         let _ = self.playback.play();
     }
+
     fn pause(&mut self) {
         self.set_state(Paused);
         let _ = self.playback.pause();
     }
+
+    fn render_library(&mut self, area: Rect, buf: &mut Buffer) {
+        let block = Block::new().title(Line::raw("library").centered());
+
+        let tracks: Vec<ListItem> = self
+            .library
+            .tracks
+            .iter()
+            .enumerate()
+            .map(|(i, track)| ListItem::from(format!("{i}. {track}")))
+            .collect();
+
+        let list = List::new(tracks).block(block).highlight_symbol("> ");
+
+        StatefulWidget::render(list, area, buf, &mut self.library.state);
+    }
+
+    fn render_status(&mut self, area: Rect, buf: &mut Buffer) {
+        let playing_text = Text::from(vec![Line::from(vec![
+            format!("{}: ", self.state().as_str()).into(),
+            self.track.to_string().yellow(),
+        ])]);
+        Widget::render(playing_text, area, buf);
+    }
 }
 
-impl Widget for &App {
+impl Widget for &mut App {
     fn render(self, area: Rect, buf: &mut Buffer) {
         let title = Line::from(" terminal music player! ".bold());
         let instructions = Line::from(vec![
@@ -155,18 +199,18 @@ impl Widget for &App {
             " Quit ".into(),
             "<Q> ".blue().bold(),
         ]);
-        let block = Block::bordered()
+        let wrapper = Block::bordered()
             .title(title.centered())
             .title_bottom(instructions.centered())
             .border_set(border::THICK);
-        let playing_text = Text::from(vec![Line::from(vec![
-            format!("{}: ", self.state().as_str()).into(),
-            self.track.to_string().yellow(),
-        ])]);
 
-        Paragraph::new(playing_text)
-            .centered()
-            .block(block)
-            .render(area, buf);
+        let inner_area = wrapper.inner(area);
+
+        let main_layout = Layout::vertical([Constraint::Length(2), Constraint::Fill(1)]);
+        let [body_area, library_area] = inner_area.layout(&main_layout);
+
+        wrapper.render(area, buf);
+        self.render_status(body_area, buf);
+        self.render_library(library_area, buf);
     }
 }
