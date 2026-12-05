@@ -48,7 +48,7 @@ fn main() -> Result<(), PlayerError> {
 
     let _th_player = thread::spawn(move || {
         let state = state_player;
-        let queue_count = Arc::clone(&data_queue_count);
+        let queue_count = data_queue_count;
         loop {
             let _ = writer.load_track();
             if queue_count.load(Relaxed) >= QUEUE_DEPTH {
