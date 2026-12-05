@@ -65,7 +65,6 @@ impl AudioWriter {
 struct AudioSource {
     decoder: Box<dyn AudioDecoder>,
     format_reader: Box<dyn FormatReader>,
-    sample_rate: u32,
     track_id: u32,
 }
 
@@ -94,7 +93,6 @@ impl AudioSource {
             .expect("error getting codec params")
             .audio()
             .expect("error getting audio codec params");
-        let sample_rate = codec_params.sample_rate.expect("no sample rate found");
 
         let dec_opts: AudioDecoderOptions = Default::default();
         let decoder = symphonia::default::get_codecs()
@@ -104,13 +102,8 @@ impl AudioSource {
         Ok(Self {
             decoder,
             format_reader,
-            sample_rate,
             track_id,
         })
-    }
-
-    pub fn sample_rate(&self) -> u32 {
-        self.sample_rate
     }
 
     pub fn next_chunk(&mut self) -> Result<Option<Vec<f32>>, DecodeError> {
