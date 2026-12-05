@@ -1,4 +1,7 @@
-use std::fs::File;
+use std::{
+    fs::File,
+    sync::{Arc, Mutex},
+};
 
 use symphonia::core::{
     audio::{Audio, GenericAudioBufferRef},
@@ -20,7 +23,46 @@ impl From<SymphoniaError> for DecodeError {
     }
 }
 
-pub struct AudioSource {
+pub struct AudioWriter {
+    audio_source: Option<AudioSource>,
+    track: Arc<Mutex<Option<String>>>,
+    last_track: Option<String>,
+}
+
+impl AudioWriter {
+    pub fn new(track: Arc<Mutex<Option<String>>>) -> Self {
+        Self {
+            audio_source: None,
+            track,
+            last_track: None,
+        }
+    }
+
+    pub fn load_track(&mut self) -> Result<(), DecodeError> {
+        let track = {
+            let guard = self.track.lock().expect("error unlocking mutex");
+            match guard.clone() {
+                Some(track) => track,
+                None => return Ok(()),
+            }
+        };
+
+        if Some(&track) != self.last_track.as_ref() {
+            self.audio_source = Some(AudioSource::new(&track)?);
+            self.last_track = Some(track)
+        }
+        Ok(())
+    }
+
+    pub fn next_chunk(&mut self) -> Result<Option<Vec<f32>>, DecodeError> {
+        match self.audio_source.as_mut() {
+            Some(source) => Ok(source.next_chunk()?),
+            None => Ok(None),
+        }
+    }
+}
+
+struct AudioSource {
     decoder: Box<dyn AudioDecoder>,
     format_reader: Box<dyn FormatReader>,
     sample_rate: u32,

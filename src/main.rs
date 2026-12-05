@@ -1,7 +1,7 @@
 use std::{
     env, fs, io,
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicU8, AtomicU32, Ordering::Relaxed},
         mpsc::channel,
     },
@@ -10,7 +10,7 @@ use std::{
 
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind};
 use player::{
-    decode::AudioSource,
+    decode::AudioWriter,
     error::PlayerError,
     playback::Playback,
     state::PlaybackState::{self, Idle, Paused, Playing, Quit},
@@ -19,44 +19,44 @@ use ratatui::{
     DefaultTerminal, Frame,
     buffer::Buffer,
     layout::{Constraint, Layout, Rect},
-    style::{
-        Modifier, Style, Stylize,
-        palette::tailwind::{BLUE, SLATE},
-    },
+    style::{Modifier, Style, Stylize, palette::tailwind::SLATE},
     symbols::border,
     text::{Line, Text},
-    widgets::{Block, List, ListItem, ListState, Paragraph, StatefulWidget, Widget},
+    widgets::{Block, List, ListItem, ListState, StatefulWidget, Widget},
 };
 
 const QUEUE_DEPTH: u32 = 20;
+const DEFAULT_SAMPLE_RATE: u32 = 44100;
 
 const SELECTED_STYLE: Style = Style::new().bg(SLATE.c800).add_modifier(Modifier::BOLD);
 
 fn main() -> Result<(), PlayerError> {
     let args: Vec<String> = env::args().collect();
-    let file = args.get(1).ok_or(PlayerError::MissingArgument)?;
+    let dir = args.get(1).ok_or(PlayerError::MissingArgument)?;
 
-    let mut audio_source = AudioSource::new(file)?;
+    let active_track = Arc::new(Mutex::new(None));
 
-    let (tx, rx) = channel::<Vec<f32>>();
+    let mut writer = AudioWriter::new(Arc::clone(&active_track));
+
+    let (tx_data, rx_data) = channel::<Vec<f32>>();
+    let data_queue_count = Arc::new(AtomicU32::new(0));
 
     let state = Arc::new(AtomicU8::new(Idle as u8));
     let state_player = Arc::clone(&state);
 
-    let queue_count = Arc::new(AtomicU32::new(0));
-
-    let pb = Playback::new(audio_source.sample_rate(), rx, Arc::clone(&queue_count))?;
+    let pb = Playback::new(DEFAULT_SAMPLE_RATE, rx_data, Arc::clone(&data_queue_count))?;
 
     let _th_player = thread::spawn(move || {
         let state = state_player;
-        let queue_count = Arc::clone(&queue_count);
+        let queue_count = Arc::clone(&data_queue_count);
         loop {
+            let _ = writer.load_track();
             if queue_count.load(Relaxed) >= QUEUE_DEPTH {
                 continue;
             }
-            match audio_source.next_chunk().expect("error reading next chunk") {
+            match writer.next_chunk().expect("error reading next chunk") {
                 Some(chunk) => {
-                    let _ = tx.send(chunk);
+                    let _ = tx_data.send(chunk);
                     queue_count.fetch_add(1, Relaxed);
                 }
                 None => state.store(Idle as u8, Relaxed),
@@ -64,8 +64,8 @@ fn main() -> Result<(), PlayerError> {
         }
     });
 
-    let mut app = App::new(file.to_string(), state, pb);
-    app.load_library("../tracks".to_string());
+    let mut app = App::new(active_track, state, pb);
+    let _ = app.load_library(dir.to_string());
     let _ = ratatui::run(|terminal| app.run(terminal));
     Ok(())
 }
@@ -77,14 +77,18 @@ pub struct Library {
 }
 
 pub struct App {
-    track: String,
+    track: Arc<Mutex<Option<String>>>,
     state: Arc<AtomicU8>,
     playback: Playback,
     library: Library,
 }
 
 impl App {
-    pub fn new(track: String, state: Arc<AtomicU8>, playback: Playback) -> Self {
+    pub fn new(
+        track: Arc<Mutex<Option<String>>>,
+        state: Arc<AtomicU8>,
+        playback: Playback,
+    ) -> Self {
         Self {
             track,
             state,
@@ -119,8 +123,8 @@ impl App {
         match key_event.code {
             KeyCode::Char('q') => self.exit(),
             KeyCode::Char(' ') => self.toggle_play(),
-            KeyCode::Up => self.select_prev(),
-            KeyCode::Down => self.select_next(),
+            KeyCode::Char('k') => self.select_prev(),
+            KeyCode::Char('j') => self.select_next(),
             KeyCode::Enter => self.play_selected(),
             _ => {}
         }
@@ -179,7 +183,17 @@ impl App {
     }
 
     fn play_selected(&mut self) {
-        unimplemented!();
+        if let Some(i) = self.library.state.selected() {
+            let mut track = self.track.lock().expect("error unlocking mutex");
+            *track = Some(
+                self.library
+                    .tracks
+                    .get(i)
+                    .expect("error indexing tracks")
+                    .into(),
+            );
+        }
+        self.play();
     }
 
     fn render_library(&mut self, area: Rect, buf: &mut Buffer) {
@@ -202,9 +216,14 @@ impl App {
     }
 
     fn render_status(&mut self, area: Rect, buf: &mut Buffer) {
+        // let guard = self.track.lock().expect("error unlocking mutex");
+        // let track = match guard.as_ref() {
+        //     Some(track) => track,
+        //     None => "nothing playing!",
+        // };
         let playing_text = Text::from(vec![Line::from(vec![
             format!("{}: ", self.state().as_str()).into(),
-            self.track.to_string().yellow(),
+            // track.to_string().yellow(),
         ])]);
         Widget::render(playing_text, area, buf);
     }
