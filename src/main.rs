@@ -2,7 +2,7 @@ use std::{
     env, io,
     sync::{
         Arc,
-        atomic::{AtomicU8, AtomicU32, Ordering},
+        atomic::{AtomicU8, AtomicU32, Ordering::Relaxed},
         mpsc::channel,
     },
     thread,
@@ -46,18 +46,18 @@ fn main() -> Result<(), PlayerError> {
         let state = state_player;
         let queue_count = Arc::clone(&queue_count);
         loop {
-            if queue_count.load(Ordering::Relaxed) >= QUEUE_DEPTH {
+            if queue_count.load(Relaxed) >= QUEUE_DEPTH {
                 continue;
             }
-            if state.load(Ordering::Relaxed) == Quit as u8 {
+            if state.load(Relaxed) == Quit as u8 {
                 break;
             }
             match audio_source.next_chunk().expect("error reading next chunk") {
                 Some(chunk) => {
                     let _ = tx.send(chunk);
-                    queue_count.fetch_add(1, Ordering::Relaxed);
+                    queue_count.fetch_add(1, Relaxed);
                 }
-                None => state.store(Idle as u8, Ordering::Relaxed),
+                None => state.store(Idle as u8, Relaxed),
             }
         }
     });
@@ -125,11 +125,11 @@ impl App {
     }
 
     fn state(&self) -> PlaybackState {
-        PlaybackState::from(self.state.load(Ordering::Relaxed))
+        PlaybackState::from(self.state.load(Relaxed))
     }
 
     fn set_state(&mut self, state: PlaybackState) {
-        self.state.store(state as u8, Ordering::Relaxed);
+        self.state.store(state as u8, Relaxed);
     }
 
     fn exit(&mut self) {
