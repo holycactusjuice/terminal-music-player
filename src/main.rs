@@ -216,14 +216,14 @@ impl App {
     }
 
     fn render_status(&mut self, area: Rect, buf: &mut Buffer) {
-        // let guard = self.track.lock().expect("error unlocking mutex");
-        // let track = match guard.as_ref() {
-        //     Some(track) => track,
-        //     None => "nothing playing!",
-        // };
+        let guard = self.track.lock().expect("error unlocking mutex");
+        let track = match guard.as_ref() {
+            Some(track) => track,
+            None => "nothing playing!",
+        };
         let playing_text = Text::from(vec![Line::from(vec![
             format!("{}: ", self.state().as_str()).into(),
-            // track.to_string().yellow(),
+            track.to_string().yellow(),
         ])]);
         Widget::render(playing_text, area, buf);
     }
