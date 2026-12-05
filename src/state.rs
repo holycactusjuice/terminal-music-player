@@ -18,4 +18,13 @@ impl PlaybackState {
             _ => Self::Unknown,
         }
     }
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Idle => "idle",
+            Self::Playing => "playing",
+            Self::Paused => "paused",
+            Self::Quit => "quit",
+            Self::Unknown => "unknown",
+        }
+    }
 }

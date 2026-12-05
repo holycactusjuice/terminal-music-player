@@ -148,7 +148,7 @@ impl App {
 
 impl Widget for &App {
     fn render(self, area: Rect, buf: &mut Buffer) {
-        let title = Line::from("terminal music player!".bold());
+        let title = Line::from(" terminal music player! ".bold());
         let instructions = Line::from(vec![
             " Play/Pause ".into(),
             "<Space>".blue().bold(),
@@ -160,7 +160,7 @@ impl Widget for &App {
             .title_bottom(instructions.centered())
             .border_set(border::THICK);
         let playing_text = Text::from(vec![Line::from(vec![
-            "Playing: ".into(),
+            format!("{}: ", self.state().as_str()).into(),
             self.track.to_string().yellow(),
         ])]);
 
