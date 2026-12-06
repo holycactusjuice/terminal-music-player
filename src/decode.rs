@@ -1,6 +1,10 @@
 use std::{
     fs::File,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU8, AtomicU32, Ordering::Relaxed},
+        mpsc::Sender,
+    },
 };
 
 use symphonia::core::{
@@ -11,6 +15,8 @@ use symphonia::core::{
     io::MediaSourceStream,
     meta::MetadataOptions,
 };
+
+use crate::state::PlaybackState::Idle;
 
 #[derive(Debug)]
 pub enum DecodeError {
@@ -27,14 +33,44 @@ pub struct AudioWriter {
     audio_source: Option<AudioSource>,
     track: Arc<Mutex<Option<String>>>,
     last_track: Option<String>,
+    state: Arc<AtomicU8>,
+    tx: Sender<Vec<f32>>,
+    queue_count: Arc<AtomicU32>,
+    queue_depth: u32,
 }
 
 impl AudioWriter {
-    pub fn new(track: Arc<Mutex<Option<String>>>) -> Self {
+    pub fn new(
+        track: Arc<Mutex<Option<String>>>,
+        state: Arc<AtomicU8>,
+        tx: Sender<Vec<f32>>,
+        queue_count: Arc<AtomicU32>,
+        queue_depth: u32,
+    ) -> Self {
         Self {
             audio_source: None,
             track,
             last_track: None,
+            state,
+            tx,
+            queue_count,
+            queue_depth,
+        }
+    }
+
+    pub fn run_decode_loop(&mut self) {
+        loop {
+            let _ = self.load_track();
+            if self.queue_count.load(Relaxed) >= self.queue_depth {
+                continue;
+            }
+            match self.next_chunk().expect("error reading next chunk") {
+                Some(chunk) => {
+                    let _ = self.tx.send(chunk);
+                    self.queue_count.fetch_add(1, Relaxed);
+                }
+                None => self.state.store(Idle as u8, Relaxed),
+            }
         }
     }
 
