@@ -1,10 +1,12 @@
 use crate::decode;
+use crate::engine;
 use crate::playback;
 
 #[derive(Debug)]
 pub enum PlayerError {
     MissingArgument,
     Decode(decode::DecodeError),
+    Engine(engine::EngineError),
     Playback(playback::PlaybackError),
     Io(std::io::Error),
 }
