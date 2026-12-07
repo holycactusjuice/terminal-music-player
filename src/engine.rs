@@ -131,7 +131,7 @@ impl Engine {
     }
 
     pub fn load_library(&mut self, dir: String) -> Result<(), PlayerError> {
-        self.library.add_dir(&dir);
+        let _ = self.library.add_dir(&dir);
         Ok(())
     }
 
