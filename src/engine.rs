@@ -1,6 +1,5 @@
 use std::{
-    fs, io,
-    path::Path,
+    io,
     sync::{
         Arc, Barrier, Mutex,
         atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering::Relaxed},
@@ -14,10 +13,10 @@ use ratatui::{
     DefaultTerminal, Frame,
     buffer::Buffer,
     layout::{Constraint, Layout, Rect},
-    style::{Modifier, Style, Stylize, palette::material::LIGHT_GREEN},
+    style::Stylize,
     symbols::border,
     text::{Line, Text},
-    widgets::{Block, List, ListItem, ListState, StatefulWidget, Widget},
+    widgets::{Block, Widget},
 };
 
 use crate::{
@@ -25,42 +24,14 @@ use crate::{
     error::PlayerError,
     playback::Playback,
     state::PlaybackState::{self, Idle, Paused, Playing, Quit},
+    track::Library,
 };
-
-const SELECTED_STYLE: Style = Style::new()
-    .bg(LIGHT_GREEN.c50)
-    .add_modifier(Modifier::BOLD);
 
 #[derive(Debug)]
 pub enum EngineError {}
 
-#[derive(Debug)]
-pub struct Track {
-    id: u32,
-    path: String,
-    title: String,
-    artist: String,
-}
-
-#[derive(Default)]
-pub struct Library {
-    id_counter: u32,
-    state: ListState,
-    tracks: Vec<Track>,
-}
-
-impl Library {
-    fn next_id(&mut self) -> u32 {
-        let next_id = self.id_counter;
-        self.id_counter += 1;
-        next_id
-    }
-
-    fn add(&mut self, mut track: Track) {
-        track.id = self.next_id();
-        self.tracks.push(track);
-    }
-}
+const QUEUE_DEPTH: u32 = 20;
+const DEFAULT_SAMPLE_RATE: u32 = 44100;
 
 pub struct Engine {
     active_track: Arc<Mutex<Option<String>>>,
@@ -70,10 +41,6 @@ pub struct Engine {
     skip_flag: Arc<AtomicBool>,
     barrier: Arc<Barrier>,
 }
-
-const QUEUE_DEPTH: u32 = 20;
-const DEFAULT_SAMPLE_RATE: u32 = 44100;
-const SUPPORTED_EXTENSIONS: &[&str] = &["mp3", "wav"];
 
 impl Engine {
     pub fn new() -> Self {
@@ -110,11 +77,13 @@ impl Engine {
             writer.run_decode_loop();
         });
 
+        let library = Library::new(Arc::clone(&active_track));
+
         Self {
             active_track,
             state,
             playback,
-            library: Library::default(),
+            library,
             skip_flag,
             barrier,
         }
@@ -162,27 +131,7 @@ impl Engine {
     }
 
     pub fn load_library(&mut self, dir: String) -> Result<(), PlayerError> {
-        for entry in fs::read_dir(dir)? {
-            let path = entry?.path();
-            let ext = path.extension().unwrap();
-            if path.is_file() && SUPPORTED_EXTENSIONS.contains(&ext.to_str().unwrap()) {
-                let path = path.to_str().unwrap().to_string();
-                let title = path
-                    .split("/")
-                    .last()
-                    .unwrap()
-                    .split(".")
-                    .next()
-                    .unwrap()
-                    .to_string();
-                self.library.add(Track {
-                    id: 0,
-                    path,
-                    title,
-                    artist: String::from("artist"),
-                });
-            }
-        }
+        self.library.add_dir(&dir);
         Ok(())
     }
 
@@ -209,11 +158,11 @@ impl Engine {
     }
 
     fn select_next(&mut self) {
-        self.library.state.select_next();
+        self.library.select_next();
     }
 
     fn select_prev(&mut self) {
-        self.library.state.select_previous();
+        self.library.select_prev();
     }
 
     fn skip(&mut self) {
@@ -226,17 +175,7 @@ impl Engine {
     }
 
     fn change_track(&mut self) {
-        if let Some(i) = self.library.state.selected() {
-            let mut track = self.active_track.lock().expect("error unlocking mutex");
-            *track = Some(
-                self.library
-                    .tracks
-                    .get(i)
-                    .expect("error indexing tracks")
-                    .path
-                    .clone(),
-            );
-        }
+        self.library.change_track();
     }
 
     fn play_selected(&mut self) {
@@ -257,22 +196,7 @@ impl Engine {
     }
 
     fn render_library(&mut self, area: Rect, buf: &mut Buffer) {
-        let block = Block::new().title(Line::raw("library").centered());
-
-        let tracks: Vec<ListItem> = self
-            .library
-            .tracks
-            .iter()
-            .enumerate()
-            .map(|(i, track)| ListItem::from(format!("{i}. {}", track.title)))
-            .collect();
-
-        let list = List::new(tracks)
-            .block(block)
-            .highlight_style(SELECTED_STYLE)
-            .highlight_symbol("> ");
-
-        StatefulWidget::render(list, area, buf, &mut self.library.state);
+        self.library.render(area, buf);
     }
 
     fn render_status(&mut self, area: Rect, buf: &mut Buffer) {
