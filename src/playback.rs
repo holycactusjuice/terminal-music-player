@@ -84,7 +84,7 @@ struct SampleProvider<T> {
 }
 
 impl<T: Copy> SampleProvider<T> {
-    fn flush_queue(&self) {
+    fn flush_queue(&mut self) {
         loop {
             match self.receiver.try_recv() {
                 Ok(_) => {
@@ -92,6 +92,7 @@ impl<T: Copy> SampleProvider<T> {
                 }
                 Err(_) => break,
             }
+            self.frames.clear();
         }
     }
 
