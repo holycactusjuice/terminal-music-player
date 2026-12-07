@@ -1,8 +1,8 @@
 use std::{
     fs::File,
     sync::{
-        Arc, Mutex,
-        atomic::{AtomicU8, AtomicU32, Ordering::Relaxed},
+        Arc, Barrier, Mutex,
+        atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering::Relaxed},
         mpsc::Sender,
     },
 };
@@ -37,6 +37,8 @@ pub struct AudioWriter {
     tx: Sender<Vec<f32>>,
     queue_count: Arc<AtomicU32>,
     queue_depth: u32,
+    skip_flag: Arc<AtomicBool>,
+    barrier: Arc<Barrier>,
 }
 
 impl AudioWriter {
@@ -46,6 +48,8 @@ impl AudioWriter {
         tx: Sender<Vec<f32>>,
         queue_count: Arc<AtomicU32>,
         queue_depth: u32,
+        skip_flag: Arc<AtomicBool>,
+        barrier: Arc<Barrier>,
     ) -> Self {
         Self {
             audio_source: None,
@@ -55,12 +59,18 @@ impl AudioWriter {
             tx,
             queue_count,
             queue_depth,
+            skip_flag,
+            barrier,
         }
     }
 
     pub fn run_decode_loop(&mut self) {
         loop {
-            let _ = self.load_track();
+            if self.skip_flag.load(Relaxed) {
+                let _ = self.load_track();
+                self.barrier.wait();
+                self.barrier.wait();
+            }
             if self.queue_count.load(Relaxed) >= self.queue_depth {
                 continue;
             }
@@ -83,11 +93,8 @@ impl AudioWriter {
                 None => return Ok(()),
             }
         };
-
-        if Some(&track) != self.last_track.as_ref() {
-            self.audio_source = Some(AudioSource::new(&track)?);
-            self.last_track = Some(track)
-        }
+        self.audio_source = Some(AudioSource::new(&track)?);
+        self.last_track = Some(track);
         Ok(())
     }
 

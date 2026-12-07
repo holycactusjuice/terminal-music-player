@@ -1,11 +1,11 @@
 use std::{
     fs, io,
     sync::{
-        Arc, Mutex,
+        Arc, Barrier, Mutex,
         atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering::Relaxed},
         mpsc::channel,
     },
-    thread,
+    thread::{self},
 };
 
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind};
@@ -45,6 +45,7 @@ pub struct Engine {
     playback: Playback,
     library: Library,
     skip_flag: Arc<AtomicBool>,
+    barrier: Arc<Barrier>,
 }
 
 const QUEUE_DEPTH: u32 = 20;
@@ -54,32 +55,35 @@ const SUPPORTED_EXTENSIONS: &[&str] = &["mp3", "wav"];
 impl Engine {
     pub fn new() -> Self {
         let active_track = Arc::new(Mutex::new(None));
-        let active_track_writer = Arc::clone(&active_track);
 
         let (tx_data, rx_data) = channel::<Vec<f32>>();
         let data_queue_count = Arc::new(AtomicU32::new(0));
 
         let state = Arc::new(AtomicU8::new(Idle as u8));
-        let state_writer = Arc::clone(&state);
 
         let skip_flag = Arc::new(AtomicBool::new(false));
+        let barrier = Arc::new(Barrier::new(3));
 
         let playback = Playback::new(
             DEFAULT_SAMPLE_RATE,
             rx_data,
             Arc::clone(&data_queue_count),
             Arc::clone(&skip_flag),
+            Arc::clone(&barrier),
         )
         .expect("error creating playback");
 
+        let mut writer = AudioWriter::new(
+            Arc::clone(&active_track),
+            Arc::clone(&state),
+            tx_data,
+            Arc::clone(&data_queue_count),
+            QUEUE_DEPTH,
+            Arc::clone(&skip_flag),
+            Arc::clone(&barrier),
+        );
+
         let _audio_writer_handle = thread::spawn(move || {
-            let mut writer = AudioWriter::new(
-                active_track_writer,
-                state_writer,
-                tx_data,
-                data_queue_count,
-                QUEUE_DEPTH,
-            );
             writer.run_decode_loop();
         });
 
@@ -89,6 +93,7 @@ impl Engine {
             playback,
             library: Library::default(),
             skip_flag,
+            barrier,
         }
     }
 
@@ -176,12 +181,14 @@ impl Engine {
 
     fn skip(&mut self) {
         self.skip_flag.store(true, Relaxed);
-        self.playback.play();
-        self.set_state(Playing);
+        self.play();
+        self.barrier.wait();
+
+        self.skip_flag.store(false, Relaxed);
+        self.barrier.wait();
     }
 
-    fn play_selected(&mut self) {
-        self.skip();
+    fn change_track(&mut self) {
         if let Some(i) = self.library.state.selected() {
             let mut track = self.active_track.lock().expect("error unlocking mutex");
             *track = Some(
@@ -192,6 +199,11 @@ impl Engine {
                     .into(),
             );
         }
+    }
+
+    fn play_selected(&mut self) {
+        self.change_track();
+        self.skip();
     }
 }
 

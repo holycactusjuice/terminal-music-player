@@ -1,4 +1,5 @@
 use std::cmp::min;
+use std::sync::Barrier;
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::atomic::{AtomicBool, AtomicU32};
 use std::sync::{
@@ -34,6 +35,7 @@ impl Playback {
         rx: Receiver<Vec<f32>>,
         queue_counter: Arc<AtomicU32>,
         skip_flag: Arc<AtomicBool>,
+        barrier: Arc<Barrier>,
     ) -> Result<Self, PlaybackError> {
         let device = cpal::default_host()
             .default_output_device()
@@ -55,7 +57,8 @@ impl Playback {
                     let _ = sp.write_to_buffer(data);
                 } else {
                     sp.flush_queue();
-                    skip_flag.store(false, Relaxed);
+                    barrier.wait();
+                    barrier.wait();
                 }
             },
             move |err| panic!("{err}"),
