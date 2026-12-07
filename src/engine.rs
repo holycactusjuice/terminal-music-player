@@ -220,10 +220,14 @@ impl Widget for &mut Engine {
     fn render(self, area: Rect, buf: &mut Buffer) {
         let title = Line::from(" terminal music player! ".bold());
         let instructions = Line::from(vec![
-            " Play/Pause ".into(),
-            "<Space>".blue().bold(),
+            " play/pause ".into(),
+            "<space>".blue().bold(),
+            " up/down ".into(),
+            "<k/j>".blue().bold(),
+            " stop ".into(),
+            "<s>".blue().bold(),
             " Quit ".into(),
-            "<Q> ".blue().bold(),
+            "<q> ".blue().bold(),
         ]);
         let wrapper = Block::bordered()
             .title(title.centered())

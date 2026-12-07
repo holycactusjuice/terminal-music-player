@@ -138,10 +138,7 @@ impl Library {
         let mut track = self.active_track.lock().expect("error unlocking mutex");
         *track = match self.state.selected() {
             Some(i) => Some(self.tracks.get(i).expect("error indexing tracks").clone()),
-            None => {
-                println!("setting track to none");
-                None
-            }
+            None => None,
         }
     }
 
