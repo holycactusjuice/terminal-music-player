@@ -24,7 +24,7 @@ use crate::{
     error::PlayerError,
     playback::Playback,
     state::PlaybackState::{self, Idle, Paused, Playing, Quit},
-    track::Library,
+    track::{Library, Track},
 };
 
 #[derive(Debug)]
@@ -34,7 +34,7 @@ const QUEUE_DEPTH: u32 = 20;
 const DEFAULT_SAMPLE_RATE: u32 = 44100;
 
 pub struct Engine {
-    active_track: Arc<Mutex<Option<String>>>,
+    active_track: Arc<Mutex<Option<Track>>>,
     state: Arc<AtomicU8>,
     playback: Playback,
     library: Library,
@@ -44,7 +44,7 @@ pub struct Engine {
 
 impl Engine {
     pub fn new() -> Self {
-        let active_track = Arc::new(Mutex::new(None));
+        let active_track: Arc<Mutex<Option<Track>>> = Arc::new(Mutex::new(None));
 
         let (tx_data, rx_data) = channel::<Vec<f32>>();
         let data_queue_count = Arc::new(AtomicU32::new(0));
@@ -202,7 +202,7 @@ impl Engine {
     fn render_status(&mut self, area: Rect, buf: &mut Buffer) {
         let guard = self.active_track.lock().expect("error unlocking mutex");
         let track = match guard.as_ref() {
-            Some(track) => track,
+            Some(track) => &track.title,
             None => "nothing playing!",
         };
         let playing_text = Text::from(vec![Line::from(vec![

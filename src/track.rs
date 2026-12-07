@@ -2,8 +2,16 @@ use std::{
     fs, io,
     path::Path,
     sync::{Arc, Mutex},
+    time::Duration,
 };
 
+use lofty::{
+    error::FileParseError,
+    file::{AudioFile, TaggedFileExt},
+    picture::{Picture, PictureType},
+    read_from_path,
+    tag::Accessor,
+};
 use ratatui::{
     buffer::Buffer,
     layout::Rect,
@@ -17,35 +25,57 @@ const SELECTED_STYLE: Style = Style::new()
     .bg(LIGHT_GREEN.c50)
     .add_modifier(Modifier::BOLD);
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Track {
     id: u32,
     path: String,
-    title: String,
-    artist: String,
+    pub title: String,
+    pub artist: Option<String>,
+    pub album: Option<String>,
+    pub duration: Duration,
 }
 
 impl Track {
-    pub fn from_mp3(path: &Path) -> Self {
+    pub fn from_mp3(path: &Path) -> Result<Self, FileParseError> {
         let path = path.to_str().unwrap().to_string();
-        let title = path
-            .split("/")
+
+        let tagged = read_from_path(&path)?;
+        let tag = tagged.primary_tag().or_else(|| tagged.first_tag());
+
+        let title = tag
+            .and_then(|t| t.title())
+            .map(String::from)
+            .unwrap_or_else(|| Track::title_from_path(&path));
+        let artist = tag.and_then(|t| t.artist()).map(String::from);
+        let album = tag.and_then(|t| t.album()).map(String::from);
+        let duration = tagged.properties().duration();
+
+        Ok(Self {
+            id: 0,
+            path,
+            title,
+            artist,
+            album,
+            duration,
+        })
+    }
+
+    fn title_from_path(path: &str) -> String {
+        path.split("/")
             .last()
             .unwrap()
             .split(".")
             .next()
             .unwrap()
-            .to_string();
-        Self {
-            id: 0,
-            path,
-            title,
-            artist: String::from("artist"),
-        }
+            .to_string()
     }
 
     pub fn set_id(&mut self, id: u32) {
         self.id = id
+    }
+
+    pub fn path(&self) -> String {
+        self.path.clone()
     }
 }
 
@@ -54,11 +84,11 @@ pub struct Library {
     id_counter: u32,
     state: ListState,
     tracks: Vec<Track>,
-    active_track: Arc<Mutex<Option<String>>>,
+    active_track: Arc<Mutex<Option<Track>>>,
 }
 
 impl Library {
-    pub fn new(active_track: Arc<Mutex<Option<String>>>) -> Self {
+    pub fn new(active_track: Arc<Mutex<Option<Track>>>) -> Self {
         Self {
             id_counter: 0,
             state: ListState::default(),
@@ -72,7 +102,7 @@ impl Library {
             let path = entry?.path();
             let ext = path.extension().unwrap();
             if path.is_file() && SUPPORTED_EXTENSIONS.contains(&ext.to_str().unwrap()) {
-                self.add(&path);
+                let _ = self.add(&path);
             }
         }
         Ok(())
@@ -84,10 +114,11 @@ impl Library {
         next_id
     }
 
-    fn add(&mut self, path: &Path) {
-        let mut track = Track::from_mp3(path);
+    fn add(&mut self, path: &Path) -> Result<(), FileParseError> {
+        let mut track = Track::from_mp3(path)?;
         track.set_id(self.next_id());
         self.tracks.push(track);
+        Ok(())
     }
 
     pub fn select_next(&mut self) {
@@ -101,13 +132,7 @@ impl Library {
     pub fn change_track(&mut self) {
         if let Some(i) = self.state.selected() {
             let mut track = self.active_track.lock().expect("error unlocking mutex");
-            *track = Some(
-                self.tracks
-                    .get(i)
-                    .expect("error indexing tracks")
-                    .path
-                    .clone(),
-            );
+            *track = Some(self.tracks.get(i).expect("error indexing tracks").clone());
         }
     }
 

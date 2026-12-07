@@ -16,7 +16,7 @@ use symphonia::core::{
     meta::MetadataOptions,
 };
 
-use crate::state::PlaybackState::Idle;
+use crate::{state::PlaybackState::Idle, track::Track};
 
 #[derive(Debug)]
 pub enum DecodeError {
@@ -31,7 +31,7 @@ impl From<SymphoniaError> for DecodeError {
 
 pub struct AudioWriter {
     audio_source: Option<AudioSource>,
-    track: Arc<Mutex<Option<String>>>,
+    track: Arc<Mutex<Option<Track>>>,
     last_track: Option<String>,
     state: Arc<AtomicU8>,
     tx: Sender<Vec<f32>>,
@@ -43,7 +43,7 @@ pub struct AudioWriter {
 
 impl AudioWriter {
     pub fn new(
-        track: Arc<Mutex<Option<String>>>,
+        track: Arc<Mutex<Option<Track>>>,
         state: Arc<AtomicU8>,
         tx: Sender<Vec<f32>>,
         queue_count: Arc<AtomicU32>,
@@ -88,8 +88,8 @@ impl AudioWriter {
     pub fn load_track(&mut self) -> Result<(), DecodeError> {
         let track = {
             let guard = self.track.lock().expect("error unlocking mutex");
-            match guard.clone() {
-                Some(track) => track,
+            match &*guard {
+                Some(track) => track.path(),
                 None => return Ok(()),
             }
         };
