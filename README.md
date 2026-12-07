@@ -6,6 +6,6 @@ reads from your local library
 
 currently works in CLI:
 ```
-cargo run -- song.mp3
+cargo run -- tracks_dir/
 ```
-q to quit and spacebar to pause
+q to quit and spacebar to play/pause
