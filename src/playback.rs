@@ -1,5 +1,6 @@
 use std::cmp::min;
-use std::sync::atomic::AtomicU32;
+use std::sync::atomic::Ordering::Relaxed;
+use std::sync::atomic::{AtomicBool, AtomicU32};
 use std::sync::{
     Arc,
     atomic::Ordering,
@@ -32,6 +33,7 @@ impl Playback {
         sample_rate: u32,
         rx: Receiver<Vec<f32>>,
         queue_counter: Arc<AtomicU32>,
+        skip_flag: Arc<AtomicBool>,
     ) -> Result<Self, PlaybackError> {
         let device = cpal::default_host()
             .default_output_device()
@@ -49,7 +51,12 @@ impl Playback {
         let stream = device.build_output_stream(
             stream_config.into(),
             move |data: &mut [f32], _: &cpal::OutputCallbackInfo| {
-                let _ = sp.write_to_buffer(data);
+                if !skip_flag.load(Relaxed) {
+                    let _ = sp.write_to_buffer(data);
+                } else {
+                    sp.flush_queue();
+                    skip_flag.store(false, Relaxed);
+                }
             },
             move |err| panic!("{err}"),
             None,
@@ -74,6 +81,17 @@ struct SampleProvider<T> {
 }
 
 impl<T: Copy> SampleProvider<T> {
+    fn flush_queue(&self) {
+        loop {
+            match self.receiver.try_recv() {
+                Ok(_) => {
+                    self.queue_counter.fetch_sub(1, Relaxed);
+                }
+                Err(_) => break,
+            }
+        }
+    }
+
     fn write_to_buffer(&mut self, data: &mut [T]) -> Result<(), TryRecvError> {
         let mut n_copied = 0;
         if !self.frames.is_empty() {

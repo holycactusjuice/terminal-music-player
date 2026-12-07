@@ -69,7 +69,8 @@ impl AudioWriter {
                     let _ = self.tx.send(chunk);
                     self.queue_count.fetch_add(1, Relaxed);
                 }
-                None => self.state.store(Idle as u8, Relaxed),
+                // None => self.state.store(Idle as u8, Relaxed),
+                None => {}
             }
         }
     }

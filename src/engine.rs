@@ -2,7 +2,7 @@ use std::{
     fs, io,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicU8, AtomicU32, Ordering::Relaxed},
+        atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering::Relaxed},
         mpsc::channel,
     },
     thread,
@@ -44,9 +44,10 @@ pub struct Engine {
     state: Arc<AtomicU8>,
     playback: Playback,
     library: Library,
+    skip_flag: Arc<AtomicBool>,
 }
 
-const QUEUE_DEPTH: u32 = 10;
+const QUEUE_DEPTH: u32 = 20;
 const DEFAULT_SAMPLE_RATE: u32 = 44100;
 const SUPPORTED_EXTENSIONS: &[&str] = &["mp3", "wav"];
 
@@ -61,8 +62,15 @@ impl Engine {
         let state = Arc::new(AtomicU8::new(Idle as u8));
         let state_writer = Arc::clone(&state);
 
-        let playback = Playback::new(DEFAULT_SAMPLE_RATE, rx_data, Arc::clone(&data_queue_count))
-            .expect("error creating playback");
+        let skip_flag = Arc::new(AtomicBool::new(false));
+
+        let playback = Playback::new(
+            DEFAULT_SAMPLE_RATE,
+            rx_data,
+            Arc::clone(&data_queue_count),
+            Arc::clone(&skip_flag),
+        )
+        .expect("error creating playback");
 
         let _audio_writer_handle = thread::spawn(move || {
             let mut writer = AudioWriter::new(
@@ -74,11 +82,13 @@ impl Engine {
             );
             writer.run_decode_loop();
         });
+
         Self {
             active_track,
             state,
             playback,
             library: Library::default(),
+            skip_flag,
         }
     }
 
@@ -164,7 +174,14 @@ impl Engine {
         self.library.state.select_previous();
     }
 
+    fn skip(&mut self) {
+        self.skip_flag.store(true, Relaxed);
+        self.playback.play();
+        self.set_state(Playing);
+    }
+
     fn play_selected(&mut self) {
+        self.skip();
         if let Some(i) = self.library.state.selected() {
             let mut track = self.active_track.lock().expect("error unlocking mutex");
             *track = Some(
@@ -175,7 +192,6 @@ impl Engine {
                     .into(),
             );
         }
-        self.play();
     }
 }
 
