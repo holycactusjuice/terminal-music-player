@@ -1,5 +1,6 @@
 use std::{
     fs, io,
+    path::Path,
     sync::{
         Arc, Barrier, Mutex,
         atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering::Relaxed},
@@ -33,10 +34,32 @@ const SELECTED_STYLE: Style = Style::new()
 #[derive(Debug)]
 pub enum EngineError {}
 
+#[derive(Debug)]
+pub struct Track {
+    id: u32,
+    path: String,
+    title: String,
+    artist: String,
+}
+
 #[derive(Default)]
 pub struct Library {
+    id_counter: u32,
     state: ListState,
-    tracks: Vec<String>,
+    tracks: Vec<Track>,
+}
+
+impl Library {
+    fn next_id(&mut self) -> u32 {
+        let next_id = self.id_counter;
+        self.id_counter += 1;
+        next_id
+    }
+
+    fn add(&mut self, mut track: Track) {
+        track.id = self.next_id();
+        self.tracks.push(track);
+    }
 }
 
 pub struct Engine {
@@ -143,7 +166,21 @@ impl Engine {
             let path = entry?.path();
             let ext = path.extension().unwrap();
             if path.is_file() && SUPPORTED_EXTENSIONS.contains(&ext.to_str().unwrap()) {
-                self.library.tracks.push(path.to_str().unwrap().to_string());
+                let path = path.to_str().unwrap().to_string();
+                let title = path
+                    .split("/")
+                    .last()
+                    .unwrap()
+                    .split(".")
+                    .next()
+                    .unwrap()
+                    .to_string();
+                self.library.add(Track {
+                    id: 0,
+                    path,
+                    title,
+                    artist: String::from("artist"),
+                });
             }
         }
         Ok(())
@@ -196,7 +233,8 @@ impl Engine {
                     .tracks
                     .get(i)
                     .expect("error indexing tracks")
-                    .into(),
+                    .path
+                    .clone(),
             );
         }
     }
@@ -226,7 +264,7 @@ impl Engine {
             .tracks
             .iter()
             .enumerate()
-            .map(|(i, track)| ListItem::from(format!("{i}. {track}")))
+            .map(|(i, track)| ListItem::from(format!("{i}. {}", track.title)))
             .collect();
 
         let list = List::new(tracks)
