@@ -86,15 +86,13 @@ impl AudioWriter {
     }
 
     pub fn load_track(&mut self) -> Result<(), DecodeError> {
-        let track = {
+        self.audio_source = {
             let guard = self.track.lock().expect("error unlocking mutex");
             match &*guard {
-                Some(track) => track.path(),
-                None => return Ok(()),
+                Some(track) => Some(AudioSource::new(&track.path())?),
+                None => None,
             }
         };
-        self.audio_source = Some(AudioSource::new(&track)?);
-        self.last_track = Some(track);
         Ok(())
     }
 

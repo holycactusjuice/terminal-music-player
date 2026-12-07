@@ -129,10 +129,19 @@ impl Library {
         self.state.select_previous();
     }
 
-    pub fn change_track(&mut self) {
-        if let Some(i) = self.state.selected() {
-            let mut track = self.active_track.lock().expect("error unlocking mutex");
-            *track = Some(self.tracks.get(i).expect("error indexing tracks").clone());
+    pub fn deselect(&mut self) {
+        self.state = ListState::default();
+        self.update_active_track();
+    }
+
+    pub fn update_active_track(&mut self) {
+        let mut track = self.active_track.lock().expect("error unlocking mutex");
+        *track = match self.state.selected() {
+            Some(i) => Some(self.tracks.get(i).expect("error indexing tracks").clone()),
+            None => {
+                println!("setting track to none");
+                None
+            }
         }
     }
 

@@ -114,6 +114,7 @@ impl Engine {
             KeyCode::Char('k') => self.select_prev(),
             KeyCode::Char('j') => self.select_next(),
             KeyCode::Enter => self.play_selected(),
+            KeyCode::Char('s') => self.stop(),
             _ => {}
         }
     }
@@ -174,13 +175,15 @@ impl Engine {
         self.barrier.wait();
     }
 
-    fn change_track(&mut self) {
-        self.library.change_track();
+    fn play_selected(&mut self) {
+        self.library.update_active_track();
+        self.skip();
     }
 
-    fn play_selected(&mut self) {
-        self.change_track();
+    fn stop(&mut self) {
+        self.library.deselect();
         self.skip();
+        self.set_state(Idle);
     }
 }
 
