@@ -31,8 +31,7 @@ impl From<SymphoniaError> for DecodeError {
 
 pub struct AudioWriter {
     audio_source: Option<AudioSource>,
-    track: Arc<Mutex<Option<Track>>>,
-    last_track: Option<String>,
+    active_track: Arc<Mutex<Option<Track>>>,
     state: Arc<AtomicU8>,
     tx: Sender<Vec<f32>>,
     queue_count: Arc<AtomicU32>,
@@ -43,7 +42,7 @@ pub struct AudioWriter {
 
 impl AudioWriter {
     pub fn new(
-        track: Arc<Mutex<Option<Track>>>,
+        active_track: Arc<Mutex<Option<Track>>>,
         state: Arc<AtomicU8>,
         tx: Sender<Vec<f32>>,
         queue_count: Arc<AtomicU32>,
@@ -53,8 +52,7 @@ impl AudioWriter {
     ) -> Self {
         Self {
             audio_source: None,
-            track,
-            last_track: None,
+            active_track,
             state,
             tx,
             queue_count,
@@ -87,7 +85,7 @@ impl AudioWriter {
 
     pub fn load_track(&mut self) -> Result<(), DecodeError> {
         self.audio_source = {
-            let guard = self.track.lock().expect("error unlocking mutex");
+            let guard = self.active_track.lock().expect("error unlocking mutex");
             match &*guard {
                 Some(track) => Some(AudioSource::new(&track.path())?),
                 None => None,
