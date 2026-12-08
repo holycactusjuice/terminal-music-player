@@ -8,16 +8,15 @@ use std::{
 use lofty::{
     error::FileParseError,
     file::{AudioFile, TaggedFileExt},
-    picture::{Picture, PictureType},
     read_from_path,
     tag::Accessor,
 };
 use ratatui::{
     buffer::Buffer,
-    layout::Rect,
-    style::{Modifier, Style, palette::material::LIGHT_GREEN},
+    layout::{Constraint, Flex, Layout, Rect},
+    style::{Color, Modifier, Style, Stylize, palette::material::LIGHT_GREEN},
     text::Line,
-    widgets::{Block, List, ListItem, ListState, StatefulWidget},
+    widgets::{Block, HighlightSpacing, List, ListItem, ListState, StatefulWidget, Widget},
 };
 
 const SUPPORTED_EXTENSIONS: &[&str] = &["mp3", "wav"];
@@ -36,6 +35,17 @@ pub struct Track {
 }
 
 impl Track {
+    pub fn empty() -> Self {
+        Self {
+            id: 0,
+            path: String::from(""),
+            title: String::from(""),
+            artist: None,
+            album: None,
+            duration: Duration::from_secs(0),
+        }
+    }
+
     pub fn from_mp3(path: &Path) -> Result<Self, FileParseError> {
         let path = path.to_str().unwrap().to_string();
 
@@ -155,7 +165,8 @@ impl Library {
         let list = List::new(tracks)
             .block(block)
             .highlight_style(SELECTED_STYLE)
-            .highlight_symbol("> ");
+            .highlight_symbol("> ")
+            .highlight_spacing(HighlightSpacing::Always);
 
         StatefulWidget::render(list, area, buf, &mut self.state);
     }

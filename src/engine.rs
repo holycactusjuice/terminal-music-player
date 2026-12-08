@@ -12,10 +12,10 @@ use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind};
 use ratatui::{
     DefaultTerminal, Frame,
     buffer::Buffer,
-    layout::{Constraint, Layout, Rect},
-    style::Stylize,
+    layout::{Constraint, Flex, Layout, Rect},
+    style::{Color, Stylize},
     symbols::border,
-    text::{Line, Text},
+    text::{self, Line, Text},
     widgets::{Block, Widget},
 };
 
@@ -199,7 +199,16 @@ impl Engine {
     }
 
     fn render_library(&mut self, area: Rect, buf: &mut Buffer) {
-        self.library.render(area, buf);
+        let inner = Layout::vertical([Constraint::Percentage(90)])
+            .flex(ratatui::layout::Flex::Center)
+            .areas::<1>(area)[0];
+        let inner = Layout::horizontal([Constraint::Percentage(90)])
+            .flex(ratatui::layout::Flex::Center)
+            .areas::<1>(inner)[0];
+        let wrapper = Block::bordered().border_set(border::THICK);
+        let wrapper_inner = wrapper.inner(inner);
+        wrapper.render(inner, buf);
+        self.library.render(wrapper_inner, buf);
     }
 
     fn render_status(&mut self, area: Rect, buf: &mut Buffer) {
@@ -213,6 +222,47 @@ impl Engine {
             track.to_string().yellow(),
         ])]);
         Widget::render(playing_text, area, buf);
+    }
+
+    fn render_player(area: Rect, buf: &mut Buffer, track: Track) {
+        let area = Layout::horizontal([Constraint::Percentage(60)])
+            .flex(Flex::Center)
+            .areas::<1>(area)[0];
+        let area = Layout::vertical([Constraint::Percentage(80)])
+            .flex(Flex::Center)
+            .areas::<1>(area)[0];
+        let [art_area, text_area, control_area] = area.layout(&Layout::vertical([
+            Constraint::Ratio(5, 8),
+            Constraint::Ratio(1, 8),
+            Constraint::Ratio(2, 8),
+        ]));
+
+        let art_block = Block::new().bg(Color::Red);
+        let text_block = Block::new().title(Line::raw(track.title).centered());
+        let control_block = Block::new().bg(Color::Blue);
+
+        Widget::render(art_block, art_area, buf);
+        Widget::render(text_block, text_area, buf);
+        Widget::render(control_block, control_area, buf);
+    }
+
+    fn render_player_outer(&mut self, area: Rect, buf: &mut Buffer) {
+        let inner = Layout::vertical([Constraint::Percentage(90)])
+            .flex(Flex::Center)
+            .areas::<1>(area)[0];
+        let inner = Layout::horizontal([Constraint::Percentage(90)])
+            .flex(Flex::Center)
+            .areas::<1>(inner)[0];
+        let wrapper = Block::bordered().border_set(border::THICK);
+        let wrapper_inner = wrapper.inner(inner);
+        wrapper.render(inner, buf);
+
+        let guard = self.active_track.lock().expect("error unlocking mutex");
+        let track = match guard.as_ref() {
+            Some(track) => track.clone(),
+            None => Track::empty(),
+        };
+        Engine::render_player(wrapper_inner, buf, track);
     }
 }
 
@@ -236,11 +286,12 @@ impl Widget for &mut Engine {
 
         let inner_area = wrapper.inner(area);
 
-        let main_layout = Layout::vertical([Constraint::Length(2), Constraint::Fill(1)]);
-        let [body_area, library_area] = inner_area.layout(&main_layout);
+        let main_layout =
+            Layout::horizontal([Constraint::Percentage(60), Constraint::Percentage(40)]);
+        let [library_area, player_area] = inner_area.layout(&main_layout);
 
         wrapper.render(area, buf);
-        self.render_status(body_area, buf);
         self.render_library(library_area, buf);
+        self.render_player_outer(player_area, buf);
     }
 }
