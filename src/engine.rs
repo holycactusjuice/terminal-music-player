@@ -12,7 +12,7 @@ use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind};
 use ratatui::{
     DefaultTerminal, Frame,
     buffer::Buffer,
-    layout::{Constraint, Flex, Layout, Rect},
+    layout::{Alignment, Constraint, Flex, Layout, Rect},
     style::{Color, Stylize},
     symbols::border,
     text::{self, Line, Text},
@@ -32,6 +32,9 @@ pub enum EngineError {}
 
 const QUEUE_DEPTH: u32 = 20;
 const DEFAULT_SAMPLE_RATE: u32 = 44100;
+const ALBUM_ART_MIN_WIDTH: u16 = 32;
+const HEIGHT_TO_WIDTH_RATIO: f32 = 2.58;
+const UNKNOWN_ARTIST: &str = "unknown artist";
 
 pub struct Engine {
     active_track: Arc<Mutex<Option<Track>>>,
@@ -211,39 +214,29 @@ impl Engine {
         self.library.render(wrapper_inner, buf);
     }
 
-    fn render_status(&mut self, area: Rect, buf: &mut Buffer) {
-        let guard = self.active_track.lock().expect("error unlocking mutex");
-        let track = match guard.as_ref() {
-            Some(track) => &track.title,
-            None => "nothing playing!",
-        };
-        let playing_text = Text::from(vec![Line::from(vec![
-            format!("{}: ", self.state().as_str()).into(),
-            track.to_string().yellow(),
-        ])]);
-        Widget::render(playing_text, area, buf);
-    }
-
     fn render_player(area: Rect, buf: &mut Buffer, track: Track) {
-        let area = Layout::horizontal([Constraint::Percentage(60)])
+        let area = Layout::horizontal([Constraint::Length(ALBUM_ART_MIN_WIDTH)])
             .flex(Flex::Center)
             .areas::<1>(area)[0];
         let area = Layout::vertical([Constraint::Percentage(80)])
             .flex(Flex::Center)
             .areas::<1>(area)[0];
-        let [art_area, text_area, control_area] = area.layout(&Layout::vertical([
-            Constraint::Ratio(5, 8),
-            Constraint::Ratio(1, 8),
-            Constraint::Ratio(2, 8),
-        ]));
+        let [art_area, text_area] = area.layout(
+            &Layout::vertical([
+                Constraint::Length((ALBUM_ART_MIN_WIDTH as f32 / HEIGHT_TO_WIDTH_RATIO) as u16),
+                Constraint::Length(2),
+            ])
+            .flex(Flex::Center),
+        );
 
         let art_block = Block::new().bg(Color::Red);
-        let text_block = Block::new().title(Line::raw(track.title).centered());
-        let control_block = Block::new().bg(Color::Blue);
+
+        let title = Line::from(track.title).bold();
+        let artist = Line::from(track.artist.unwrap_or_else(|| UNKNOWN_ARTIST.to_string()));
+        let text_block = Text::from(vec![title, artist]).alignment(Alignment::Center);
 
         Widget::render(art_block, art_area, buf);
         Widget::render(text_block, text_area, buf);
-        Widget::render(control_block, control_area, buf);
     }
 
     fn render_player_outer(&mut self, area: Rect, buf: &mut Buffer) {
@@ -268,7 +261,7 @@ impl Engine {
 
 impl Widget for &mut Engine {
     fn render(self, area: Rect, buf: &mut Buffer) {
-        let title = Line::from(" terminal music player! ".bold());
+        let title = Line::from(" jamming! ".bold());
         let instructions = Line::from(vec![
             " play/pause ".into(),
             "<space>".blue().bold(),
@@ -276,7 +269,7 @@ impl Widget for &mut Engine {
             "<k/j>".blue().bold(),
             " stop ".into(),
             "<s>".blue().bold(),
-            " Quit ".into(),
+            " quit ".into(),
             "<q> ".blue().bold(),
         ]);
         let wrapper = Block::bordered()

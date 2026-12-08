@@ -15,7 +15,7 @@ use ratatui::{
     buffer::Buffer,
     layout::{Constraint, Flex, Layout, Rect},
     style::{Color, Modifier, Style, Stylize, palette::material::LIGHT_GREEN},
-    text::Line,
+    text::{Line, Span},
     widgets::{Block, HighlightSpacing, List, ListItem, ListState, StatefulWidget, Widget},
 };
 
@@ -23,6 +23,7 @@ const SUPPORTED_EXTENSIONS: &[&str] = &["mp3", "wav"];
 const SELECTED_STYLE: Style = Style::new()
     .bg(LIGHT_GREEN.c50)
     .add_modifier(Modifier::BOLD);
+const HIGHLIGHT_SYMBOL: &str = "> ";
 
 #[derive(Debug, Clone)]
 pub struct Track {
@@ -154,18 +155,30 @@ impl Library {
 
     pub fn render(&mut self, area: Rect, buf: &mut Buffer) {
         let block = Block::new().title(Line::raw("library").centered());
+        let width = area.width;
 
         let tracks: Vec<ListItem> = self
             .tracks
             .iter()
-            .enumerate()
-            .map(|(i, track)| ListItem::from(format!("{i}. {}", track.title)))
+            .map(|track| {
+                let artist = match &track.artist {
+                    Some(artist) => artist.clone(),
+                    None => String::from("?"),
+                };
+                let pad = width.saturating_sub((track.title.len() + artist.len()) as u16);
+                let line = Line::from(vec![
+                    Span::raw(track.title.clone()),
+                    Span::raw(" ".repeat((pad - HIGHLIGHT_SYMBOL.len() as u16 * 2).into())),
+                    Span::raw(artist),
+                ]);
+                ListItem::from(line)
+            })
             .collect();
 
         let list = List::new(tracks)
             .block(block)
             .highlight_style(SELECTED_STYLE)
-            .highlight_symbol("> ")
+            .highlight_symbol(HIGHLIGHT_SYMBOL)
             .highlight_spacing(HighlightSpacing::Always);
 
         StatefulWidget::render(list, area, buf, &mut self.state);
