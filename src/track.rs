@@ -13,10 +13,10 @@ use lofty::{
 };
 use ratatui::{
     buffer::Buffer,
-    layout::{Constraint, Flex, Layout, Rect},
-    style::{Color, Modifier, Style, Stylize, palette::material::LIGHT_GREEN},
+    layout::Rect,
+    style::{Modifier, Style, palette::material::LIGHT_GREEN},
     text::{Line, Span},
-    widgets::{Block, HighlightSpacing, List, ListItem, ListState, StatefulWidget, Widget},
+    widgets::{Block, HighlightSpacing, List, ListItem, ListState, StatefulWidget},
 };
 
 const SUPPORTED_EXTENSIONS: &[&str] = &["mp3", "wav"];
@@ -111,7 +111,10 @@ impl Library {
     pub fn add_dir(&mut self, dir: &String) -> Result<(), io::Error> {
         for entry in fs::read_dir(dir)? {
             let path = entry?.path();
-            let ext = path.extension().unwrap();
+            let ext = match path.extension() {
+                Some(ext) => ext,
+                None => continue,
+            };
             if path.is_file() && SUPPORTED_EXTENSIONS.contains(&ext.to_str().unwrap()) {
                 let _ = self.add(&path);
             }
@@ -154,7 +157,7 @@ impl Library {
     }
 
     pub fn render(&mut self, area: Rect, buf: &mut Buffer) {
-        let block = Block::new().title(Line::raw("library").centered());
+        let block = Block::new().title(Line::raw("your songs").centered());
         let width = area.width;
 
         let tracks: Vec<ListItem> = self
@@ -165,11 +168,13 @@ impl Library {
                     Some(artist) => artist.clone(),
                     None => String::from("?"),
                 };
-                let pad = width.saturating_sub((track.title.len() + artist.len()) as u16);
+                let title_span = Span::raw(track.title.clone());
+                let artist_span = Span::raw(artist);
+                let pad = width.saturating_sub((title_span.width() + artist_span.width()) as u16);
                 let line = Line::from(vec![
-                    Span::raw(track.title.clone()),
+                    title_span,
                     Span::raw(" ".repeat((pad - HIGHLIGHT_SYMBOL.len() as u16 * 2).into())),
-                    Span::raw(artist),
+                    artist_span,
                 ]);
                 ListItem::from(line)
             })
